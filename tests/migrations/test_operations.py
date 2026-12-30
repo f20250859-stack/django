@@ -1027,6 +1027,83 @@ class OperationTests(OperationTestBase):
                 "test_rmwsc_rider", ["pony_id"], ("test_rmwsc_littlehorse", "id")
             )
 
+    def test_rename_model_with_altered_proxy_superclass_fk(self):
+        """
+        RenameModel doesn't alter relations to a superclass that was inherited
+        through a proxy model.
+        """
+        app_label = "test_rmwapsfk"
+        project_state = self.apply_operations(
+            app_label,
+            ProjectState(),
+            operations=[
+                migrations.CreateModel(
+                    "Stable", [("id", models.AutoField(primary_key=True))]
+                ),
+                migrations.CreateModel(
+                    "Pony",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        ("stable", models.ForeignKey("Stable", models.CASCADE)),
+                    ],
+                ),
+                migrations.CreateModel(
+                    "ProxyPony",
+                    [],
+                    options={"proxy": True},
+                    bases=(f"{app_label}.pony",),
+                ),
+                migrations.CreateModel(
+                    "ShetlandPony",
+                    [
+                        (
+                            "pony_ptr",
+                            models.OneToOneField(
+                                "Pony",
+                                models.CASCADE,
+                                auto_created=True,
+                                parent_link=True,
+                                primary_key=True,
+                            ),
+                        ),
+                    ],
+                    bases=(f"{app_label}.proxypony",),
+                ),
+                migrations.CreateModel(
+                    "Rider",
+                    [
+                        ("id", models.AutoField(primary_key=True)),
+                        ("pony", models.ForeignKey("Pony", models.CASCADE)),
+                    ],
+                ),
+            ],
+        )
+        project_state = self.apply_operations(
+            app_label,
+            project_state,
+            operations=[
+                migrations.AlterModelOptions("Stable", {"ordering": ["id"]}),
+                migrations.AddField(
+                    "ShetlandPony", "weight", models.IntegerField(default=0)
+                ),
+                migrations.AlterField(
+                    "Rider", "pony", models.OneToOneField("Pony", models.CASCADE)
+                ),
+            ],
+        )
+        new_state = project_state.clone()
+        operation = migrations.RenameModel("ShetlandPony", "LittleHorse")
+        operation.state_forwards(app_label, new_state)
+        with connection.schema_editor() as editor:
+            operation.database_forwards(app_label, editor, project_state, new_state)
+        self.assertTableNotExists(f"{app_label}_shetlandpony")
+        self.assertTableExists(f"{app_label}_littlehorse")
+        # Reversal.
+        with connection.schema_editor() as editor:
+            operation.database_backwards(app_label, editor, new_state, project_state)
+        self.assertTableExists(f"{app_label}_shetlandpony")
+        self.assertTableNotExists(f"{app_label}_littlehorse")
+
     def test_rename_model_no_relations_with_db_table_noop(self):
         app_label = "test_rmwdbtnoop"
         project_state = self.set_up_test_model(app_label, db_table="my_pony")

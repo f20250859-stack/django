@@ -456,6 +456,13 @@ class RenameModel(ModelOperation):
             )
             # Alter the fields pointing to us
             for related_object in old_model._meta.related_objects:
+                # Relations inherited from a concrete parent point to the
+                # parent's table, which isn't renamed.
+                if (
+                    related_object.model._meta.concrete_model._meta.label_lower
+                    != old_model._meta.concrete_model._meta.label_lower
+                ):
+                    continue
                 if related_object.related_model == old_model:
                     model = new_model
                     related_key = (app_label, self.new_name_lower)
